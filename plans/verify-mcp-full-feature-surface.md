@@ -69,7 +69,7 @@ plus `docs/prod-runbook.md` documenting how to verify/restore the prod mini.
 - [x] `scripts/smoke_mcp.py` exists and connects to the prod MCP over the `.mcp.json` transport.
   verify: present "def build_transport" scripts/smoke_mcp.py
 - [x] All 18 registered tools and all actions (156 at verification time; the spec grows with the tool surface) are enumerated from the live server, and the harness's coverage table accounts for every one (invoked or explicitly skipped with a reason).
-  verify: cmd uv run --frozen python -c "import sys; sys.path.insert(0,'scripts'); from smoke_mcp_spec import SPEC; n=sum(len(v) for v in SPEC.values()); assert len(SPEC)==18 and n>=156, (len(SPEC),n); print(len(SPEC),'tools /',n,'actions')" — floor, not equality: 156 was the surface when this verification ran; later features legitimately add actions
+  verify: cmd uv run --frozen python -c "import sys; sys.path.insert(0,'scripts'); from smoke_mcp_spec import SPEC; n=sum(len(v) for v in SPEC.values()); assert len(SPEC)>=18 and n>=156, (len(SPEC),n); print(len(SPEC),'tools /',n,'actions')" — floors, not equality: 18 tools / 156 actions was the surface when this verification ran; later features legitimately add tools and actions (now 19 / 190)
 - [x] A results report is written to `output/mcp-smoke/` listing per-action PASS / FAIL / SKIP with the reason for each non-pass.
   verify: present "Per-tool results" output/mcp-smoke/report.md
 - [x] Every FAIL is either fixed or documented with a root cause; no failure is left unexplained.
@@ -146,4 +146,4 @@ mixes every user's statistics into the shared `products.category_type` column; a
 `purchase_events` rows carry `user_id IS NULL` (a pre-migration backlog) that the
 `preview_impact` fix now correctly excludes. Detail in `output/mcp-smoke/report.md`.
 
-<!-- last-verified: 2026-09-05 -->
+<!-- last-verified: 2026-09-13 -->
