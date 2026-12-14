@@ -56,6 +56,15 @@ def main():
 
     server = create_server()
 
+    # Public HTTPS exposure must never run unauthenticated.
+    if args.transport != "stdio":
+        from kroger_mcp.remote_auth import provider_from_env
+
+        provider = provider_from_env()
+        if provider is None and args.host not in ("127.0.0.1", "localhost"):
+            raise SystemExit("Refusing non-loopback HTTP transport without REMOTE_MCP_* auth")
+        server.auth = provider
+
     # Run with specified transport
     if args.transport == "stdio":
         server.run()
