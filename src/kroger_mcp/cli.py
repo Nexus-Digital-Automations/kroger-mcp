@@ -61,8 +61,13 @@ def main():
         from kroger_mcp.remote_auth import provider_from_env
 
         provider = provider_from_env()
-        if provider is None and args.host not in ("127.0.0.1", "localhost"):
-            raise SystemExit("Refusing non-loopback HTTP transport without REMOTE_MCP_* auth")
+        # A loopback bind can still be public through a tunnel (Funnel), so
+        # unauthenticated HTTP needs an explicit opt-in, not just a loopback host.
+        if provider is None and os.environ.get("REMOTE_MCP_ALLOW_NOAUTH") != "1":
+            raise SystemExit(
+                "Refusing HTTP transport without REMOTE_MCP_* auth "
+                "(set REMOTE_MCP_ALLOW_NOAUTH=1 for local-only dev)"
+            )
         server.auth = provider
 
     # Run with specified transport

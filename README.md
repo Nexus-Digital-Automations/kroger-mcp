@@ -189,7 +189,9 @@ REMOTE_MCP_CLIENT_ID=<id> REMOTE_MCP_CLIENT_SECRET=<secret> \
 kroger-mcp-cli --transport streamable-http --host 127.0.0.1 --port 8765
 ```
 
-The CLI refuses a non-loopback HTTP transport when these variables are unset.
+The CLI refuses any HTTP transport when these variables are unset, even on
+loopback (a tunnel can expose it); set `REMOTE_MCP_ALLOW_NOAUTH=1` for
+local-only development.
 Tests: `tests/test_remote_auth.py`.
 
 
