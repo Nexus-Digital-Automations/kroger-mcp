@@ -173,6 +173,25 @@ python server.py
 fastmcp dev server.py --with-editable .
 ```
 
+#### Remote access (Gemini and other HTTPS clients)
+
+`src/kroger_mcp/remote_auth.py` provides a single-client OAuth 2.1 server so
+the HTTP transport can be exposed publicly (for example Gemini's "Connect to
+an MCP server" dialog, which takes a static Client ID and secret). One client
+is pre-registered, dynamic registration is off, and redirect URIs must be
+https hosts under `google.com` / `googleusercontent.com` (override with
+`REMOTE_MCP_REDIRECT_SUFFIXES`, comma-separated). Tokens live in memory, so a
+server restart makes the client re-authorize.
+
+```bash
+REMOTE_MCP_BASE_URL=https://<public-host> \
+REMOTE_MCP_CLIENT_ID=<id> REMOTE_MCP_CLIENT_SECRET=<secret> \
+kroger-mcp-cli --transport streamable-http --host 127.0.0.1 --port 8765
+```
+
+The CLI refuses a non-loopback HTTP transport when these variables are unset.
+Tests: `tests/test_remote_auth.py`.
+
 
 ## 🛠️ Features
 
