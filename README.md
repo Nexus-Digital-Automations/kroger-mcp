@@ -194,6 +194,21 @@ loopback (a tunnel can expose it); set `REMOTE_MCP_ALLOW_NOAUTH=1` for
 local-only development.
 Tests: `tests/test_remote_auth.py`.
 
+##### OAuth gateway for other local MCP servers
+
+`src/kroger_mcp/remote_gateway.py` proxies a local MCP server that has no
+authentication of its own (for example hevy-mcp in HTTP mode) behind the same
+OAuth, so it can be published through a tunnel. It reads the same
+`REMOTE_MCP_*` variables, refuses to start without them, and refuses any
+upstream that is not loopback.
+
+```bash
+python -m kroger_mcp.remote_gateway \
+  --upstream http://127.0.0.1:3000/mcp --name hevy --port 8766
+```
+
+Tests: `tests/test_remote_gateway.py`.
+
 
 ## 🛠️ Features
 
