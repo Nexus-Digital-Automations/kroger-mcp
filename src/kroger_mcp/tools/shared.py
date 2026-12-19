@@ -280,7 +280,9 @@ def _load_preferences(user_id: str) -> dict:
                 value = True
             elif value in ("False", "false"):
                 value = False
-            elif value is not None and value.isdigit():
+            # A leading zero marks an ID ("03400357"), not a number; int()
+            # would drop it and Kroger rejects the 7-digit result with a 400.
+            elif value is not None and value.isdigit() and value == str(int(value)):
                 value = int(value)
             prefs[row["setting_key"]] = value
         return prefs
@@ -311,10 +313,23 @@ def _save_preference(key: str, value, user_id: str) -> None:
         conn.close()
 
 
+_KROGER_LOCATION_ID_LEN = 8
+
+
 def get_preferred_location_id(user_id: str) -> str | None:
-    """Per-user preferred location ID; falls back to KROGER_LOCATION_ID env."""
+    """Per-user preferred location ID; falls back to KROGER_LOCATION_ID env.
+
+    Kroger location IDs are 8-digit strings. Older code loaded them as ints and
+    re-saved them, so a stored "3400357" is re-padded to "03400357" here.
+    """
     preferences = _load_preferences(user_id=user_id)
-    return preferences.get("preferred_location_id") or os.environ.get("KROGER_LOCATION_ID")
+    value = preferences.get("preferred_location_id") or os.environ.get("KROGER_LOCATION_ID")
+    if value is None:
+        return None
+    location_id = str(value)
+    if location_id.isdigit():
+        location_id = location_id.zfill(_KROGER_LOCATION_ID_LEN)
+    return location_id
 
 
 def set_preferred_location_id(location_id: str, user_id: str) -> None:
