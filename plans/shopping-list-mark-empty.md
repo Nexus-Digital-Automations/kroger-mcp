@@ -16,3 +16,5 @@ Quick reset: set the pantry level of every shopping-list item to 0% in one click
 ## Acceptance Criteria
 - [x] POST /api/shopping-list/mark-empty zeroes tracked items and reports emptied/skipped counts; shopping list itself is unchanged
   verify: tests tests/test_shopping_list_mark_empty.py
+
+<!-- last-verified: 2026-12-14 -->

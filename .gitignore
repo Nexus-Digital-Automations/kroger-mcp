@@ -97,3 +97,8 @@ output/
 
 # macOS clutter
 .DS_Store
+
+# Claude Code session state — auto-added
+.claude/data/
+.claude/artifacts/
+.claude/reports/
