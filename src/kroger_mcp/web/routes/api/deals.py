@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import json
+import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Request
@@ -25,6 +26,11 @@ from kroger_mcp.tools.shared import (
 # Shared 1h TTL for on-sale product searches (deals move slowly within the hour).
 _DEAL_SEARCH_TTL = 3600
 
+# Shown instead of an empty list when Kroger itself failed, so an outage never
+# masquerades as "No deals found".
+_KROGER_UNAVAILABLE = "Couldn't reach Kroger to load deals. Try again in a minute."
+
+logger = logging.getLogger("kroger_mcp.web.deals")
 router = APIRouter()
 
 
@@ -96,8 +102,13 @@ _AUTO_CATEGORIES = [
 
 
 @router.get("/api/deals/auto")
-async def auto_deals(request: Request, min_savings: float = 5):
-    """Scan multiple grocery categories in parallel and return top deals."""
+async def auto_deals(request: Request, min_savings: float = 5, refresh: bool = False):
+    """Scan multiple grocery categories in parallel and return top deals.
+
+    ``refresh=True`` skips the cached scan (the "Refresh All" button). If every
+    category search fails the route returns 502 rather than an empty list; a
+    scan with any failed search is served but never cached.
+    """
     try:
         user_id = current_user_id(request)
         client = get_client_credentials_client(user_id)
@@ -109,40 +120,55 @@ async def auto_deals(request: Request, min_savings: float = 5):
     # within 15 min. Best-effort — degrades to a live scan when Redis is down.
     cache_key = f"deals:auto:{location_id}:{min_savings:g}"
     redis = get_redis()
-    if redis is not None:
+    if redis is not None and not refresh:
         try:
             cached = redis.get(cache_key)
             if cached is not None:
                 return JSONResponse(content=json.loads(cached))
         except Exception:
-            pass
+            logger.warning("deals_auto_cache_read_failed key=%s", cache_key, exc_info=True)
 
     async def _search(term: str) -> list:
-        try:
-            result = await asyncio.to_thread(
-                cache_read_through,
-                kroger_cache_key(
-                    client, "product_search", term=term, location=location_id, limit=50
-                ),
-                _DEAL_SEARCH_TTL,
-                functools.partial(
-                    client.product.search_products,
-                    term=term,
-                    location_id=location_id,
-                    limit=50,
-                ),
-            )
-            if isinstance(result, dict):
-                return result.get("data", []) or []
-            if hasattr(result, "data"):
-                return result.data or []
-            if isinstance(result, list):
-                return result
-        except Exception:
-            pass
+        result = await asyncio.to_thread(
+            cache_read_through,
+            kroger_cache_key(
+                client, "product_search", term=term, location=location_id, limit=50
+            ),
+            _DEAL_SEARCH_TTL,
+            functools.partial(
+                client.product.search_products,
+                term=term,
+                location_id=location_id,
+                limit=50,
+            ),
+        )
+        if isinstance(result, dict):
+            return result.get("data", []) or []
+        if hasattr(result, "data"):
+            return result.data or []
+        if isinstance(result, list):
+            return result
         return []
 
-    batches = await asyncio.gather(*[_search(t) for t in _AUTO_CATEGORIES])
+    outcomes = await asyncio.gather(
+        *[_search(t) for t in _AUTO_CATEGORIES], return_exceptions=True
+    )
+    batches: list[list] = []
+    failed = 0
+    for term, outcome in zip(_AUTO_CATEGORIES, outcomes, strict=True):
+        if isinstance(outcome, BaseException):
+            failed += 1
+            logger.error(
+                "deals_auto_search_failed term=%s location=%s user=%s",
+                term,
+                location_id,
+                user_id,
+                exc_info=outcome,
+            )
+        else:
+            batches.append(outcome)
+    if failed == len(_AUTO_CATEGORIES):
+        return JSONResponse(status_code=502, content={"error": _KROGER_UNAVAILABLE})
 
     seen: dict = {}
     for batch in batches:
@@ -191,7 +217,9 @@ async def auto_deals(request: Request, min_savings: float = 5):
 
     # Cache write (miss path only). record_price_observation above therefore runs
     # at most once per TTL — fine, the scan cadence stays >= every 15 min.
-    if redis is not None:
+    # A partial scan is not cached, so one Kroger blip can't pin a thin result
+    # for the full TTL.
+    if redis is not None and failed == 0:
         try:
             redis.set(cache_key, json.dumps(deals), ex=900)
         except Exception:
@@ -245,7 +273,13 @@ async def find_deals(
         else:
             raw_products = []
     except Exception:
-        raw_products = []
+        logger.exception(
+            "deals_find_search_failed term=%s location=%s user=%s",
+            search_term,
+            location_id,
+            user_id,
+        )
+        return JSONResponse(status_code=502, content={"error": _KROGER_UNAVAILABLE})
 
     deals = [
         p
