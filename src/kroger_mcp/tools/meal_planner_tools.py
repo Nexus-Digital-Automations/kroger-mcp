@@ -11,6 +11,7 @@ from pydantic import Field
 
 from ..analytics import meal_planning
 from ..auth.dependencies import mcp_user_id
+from ._cart_safety import PREVIEW_NOT_ADDED
 from .shared import get_authenticated_client
 
 
@@ -568,6 +569,7 @@ def register_tools(mcp):
                     return {
                         "success": True,
                         "confirmation_required": True,
+                        **PREVIEW_NOT_ADDED,
                         "preview": {
                             "date_range": shopping.get("date_range"),
                             "meals_included": shopping.get("meals_included"),

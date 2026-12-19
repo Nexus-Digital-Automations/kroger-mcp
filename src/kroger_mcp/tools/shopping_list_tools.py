@@ -24,7 +24,7 @@ from ..analytics.manual_sources import (
     manual_note,
     stored_source,
 )
-from ._cart_safety import check_cart_items_safety
+from ._cart_safety import PREVIEW_NOT_ADDED, check_cart_items_safety
 
 logger = logging.getLogger(__name__)
 
@@ -768,6 +768,7 @@ def register_tools(mcp):
                         return {
                             "success": True,
                             "confirmation_required": True,
+                            **PREVIEW_NOT_ADDED,
                             "preview": {
                                 "items_to_add": len(items_to_add),
                                 "items_to_skip": len(items_to_skip),

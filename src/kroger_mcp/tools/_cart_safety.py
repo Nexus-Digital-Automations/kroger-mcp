@@ -20,6 +20,14 @@ from ..analytics.safety import (
     is_filtering_enabled,
 )
 
+# Spread into every cart preview response. A preview that only says
+# "confirmation_required" has been read by assistants as an add that went
+# through; this states the outcome outright.
+PREVIEW_NOT_ADDED: dict[str, Any] = {
+    "added_to_cart": False,
+    "message": "PREVIEW ONLY: nothing was added to the Kroger cart.",
+}
+
 
 def check_cart_items_safety(
     items: list[dict[str, Any]],

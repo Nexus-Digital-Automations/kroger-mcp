@@ -12,10 +12,23 @@ from fastmcp import Context
 from pydantic import Field
 
 from ..analytics.deals import calculate_cart_savings, record_price_observation
-from ._cart_safety import check_cart_items_safety
+from ._cart_safety import PREVIEW_NOT_ADDED, check_cart_items_safety
 from .shared import get_authenticated_client, get_preferred_location_id
 
 logger = logging.getLogger(__name__)
+
+# The Kroger API can add to a cart but not read one (scope cart.basic:write),
+# so user_carts is a log of what this server sent, cleared by mark_placed. A
+# checkout nobody marks would leave its rows here forever, so rows older than
+# this are dropped on the next load.
+CART_ROW_TTL_DAYS = 3
+
+CART_VIEW_NOTE = (
+    "Local log of items this server sent to Kroger, not the live Kroger cart "
+    "(the Kroger API cannot read carts). Items removed or checked out in the "
+    f"Kroger app still show here until mark_placed, clear, or {CART_ROW_TTL_DAYS} "
+    "days pass."
+)
 
 _cart_write_locks: dict[str, threading.Lock] = {}
 _cart_write_locks_guard = threading.Lock()
@@ -60,8 +73,30 @@ def _resolve_cart_user_id(user_id: str | None) -> str:
     return user_id if user_id is not None else mcp_user_id()
 
 
+def _cart_row_age_days(added_at: Any) -> float | None:
+    """Age of a cart row in days; None when `added_at` can't be read.
+
+    `added_at` is a naive local-time ISO string on SQLite and a tz-aware
+    datetime on Postgres, so "now" is taken in whichever the row uses.
+    """
+    if isinstance(added_at, datetime):
+        added = added_at
+    else:
+        try:
+            added = datetime.fromisoformat(str(added_at))
+        except ValueError:
+            return None
+    return (datetime.now(added.tzinfo) - added).total_seconds() / 86400
+
+
 def _load_cart_data(user_id: str) -> dict[str, Any]:
-    """Return this user's cart in the legacy `{current_cart, last_updated}` shape."""
+    """Return this user's cart in the legacy `{current_cart, last_updated}` shape.
+
+    Rows older than CART_ROW_TTL_DAYS are deleted here, the one place every
+    cart reader goes through, and reported once under `expired_items`. No
+    order is recorded for them and the pantry is untouched. A row whose age
+    can't be read is kept.
+    """
     from kroger_mcp.analytics.database import get_db_connection
 
     owner = _resolve_cart_user_id(user_id)
@@ -76,25 +111,53 @@ def _load_cart_data(user_id: str) -> dict[str, Any]:
             """,
             (owner,),
         ).fetchall()
-        current_cart = [
-            {
-                "product_id": row["product_id"],
-                "description": row["description"],
-                "quantity": row["quantity"],
-                "modality": row["modality"],
-                "added_at": row["added_at"],
-                "last_updated": row["added_at"],
-                "regular_price": row["regular_price"],
-                "price": row["sale_price"],
-            }
-            for row in rows
-        ]
-        last_updated = rows[-1]["added_at"] if rows else None
-        return {
+        current_cart = []
+        expired_items = []
+        for row in rows:
+            age = _cart_row_age_days(row["added_at"])
+            if age is not None and age > CART_ROW_TTL_DAYS:
+                conn.execute(
+                    "DELETE FROM user_carts WHERE user_id = ? AND product_id = ?",
+                    (owner, row["product_id"]),
+                )
+                expired_items.append(
+                    {
+                        "product_id": row["product_id"],
+                        "description": row["description"],
+                        "quantity": row["quantity"],
+                        "added_at": str(row["added_at"]),
+                    }
+                )
+                continue
+            current_cart.append(
+                {
+                    "product_id": row["product_id"],
+                    "description": row["description"],
+                    "quantity": row["quantity"],
+                    "modality": row["modality"],
+                    "added_at": row["added_at"],
+                    "last_updated": row["added_at"],
+                    "age_days": round(age, 1) if age is not None else None,
+                    "regular_price": row["regular_price"],
+                    "price": row["sale_price"],
+                }
+            )
+        cart_data: dict[str, Any] = {
             "current_cart": current_cart,
-            "last_updated": last_updated,
+            "last_updated": current_cart[-1]["added_at"] if current_cart else None,
             "preferred_location_id": None,
         }
+        if expired_items:
+            conn.commit()
+            logger.info(
+                "Expired %d cart row(s) older than %d days for user %s: %s",
+                len(expired_items),
+                CART_ROW_TTL_DAYS,
+                owner,
+                [item["product_id"] for item in expired_items],
+            )
+            cart_data["expired_items"] = expired_items
+        return cart_data
     finally:
         conn.close()
 
@@ -315,6 +378,7 @@ def register_tools(mcp):
 
                     result = {
                         "success": True,
+                        "note": CART_VIEW_NOTE,
                         "current_cart": current_cart,
                         "summary": {
                             "total_items": len(current_cart),
@@ -327,6 +391,9 @@ def register_tools(mcp):
 
                     if savings_summary:
                         result["savings_summary"] = savings_summary
+
+                    if cart_data.get("expired_items"):
+                        result["expired_items"] = cart_data["expired_items"]
 
                     return result
                 except Exception as e:
@@ -439,6 +506,7 @@ def register_tools(mcp):
                             "success": True,
                             "preview_only": True,
                             "confirmation_required": True,
+                            **PREVIEW_NOT_ADDED,
                             "items": preview_items,
                             "summary": {
                                 "total_items": len(preview_items),

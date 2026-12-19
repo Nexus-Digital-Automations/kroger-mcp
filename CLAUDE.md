@@ -52,6 +52,8 @@ This location is pre-configured and persists across sessions. **Do NOT call loca
 5. **Save recipes**: Use `recipes(action='save')` after creating so user can reorder later
 6. **Mark order placed**: `cart(action='mark_placed')` after user checks out
 
+`cart(action='view')` is a local log of what this server sent to Kroger, not the live Kroger cart — the Kroger API can add to a cart but cannot read one. Rows drop out by themselves after 3 days (no order recorded, pantry untouched) and are listed once under `expired_items`. A preview response carries `added_to_cart: false`; nothing reaches Kroger until `preview_only=False` / `confirm=True`.
+
 ---
 
 ## Passive Weekly Workflow

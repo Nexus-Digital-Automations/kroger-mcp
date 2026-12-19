@@ -10,7 +10,7 @@ from fastmcp import Context
 from pydantic import Field
 
 from ..analytics.manual_sources import group_by_source
-from ._cart_safety import check_cart_items_safety
+from ._cart_safety import PREVIEW_NOT_ADDED, check_cart_items_safety
 
 logger = logging.getLogger(__name__)
 
@@ -518,6 +518,7 @@ def register_tools(mcp):
                     return {
                         "success": True,
                         "confirmation_required": True,
+                        **PREVIEW_NOT_ADDED,
                         "preview": {
                             "items_to_order": [
                                 {

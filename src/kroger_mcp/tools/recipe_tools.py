@@ -20,7 +20,7 @@ from fastmcp import Context
 from pydantic import Field
 
 from ..analytics.manual_sources import group_by_source, is_manual_item, item_source
-from ._cart_safety import check_cart_items_safety
+from ._cart_safety import PREVIEW_NOT_ADDED, check_cart_items_safety
 from ._storage import JsonStore
 from .shared import get_authenticated_client
 
@@ -1035,6 +1035,7 @@ def register_tools(mcp):
                         return {
                             "success": True,
                             "confirmation_required": True,
+                            **PREVIEW_NOT_ADDED,
                             "preview": {
                                 "recipe_name": recipe.get("name"),
                                 "servings": int(recipe.get("servings", 4) * _scale),
